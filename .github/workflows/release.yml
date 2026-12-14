@@ -1,0 +1,110 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build ${{ matrix.platform }} packages
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+            platform: linux-x86_64
+          - os: windows-latest
+            target: x86_64-pc-windows-msvc
+            platform: windows-x86_64
+
+    steps:
+      - name: Check out tagged source
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Install Linux GUI build dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes \
+            libasound2-dev \
+            libwayland-dev \
+            libx11-dev \
+            libxcursor-dev \
+            libxinerama-dev \
+            libxkbcommon-dev \
+            libxkbcommon-x11-dev \
+            libxrandr-dev \
+            libxi-dev
+
+      - name: Build GUI and CLI binaries
+        run: |
+          cargo build --locked --release --target ${{ matrix.target }} --target-dir target/gui
+          cargo build --locked --release --target ${{ matrix.target }} --target-dir target/cli --no-default-features
+
+      - name: Package Linux binaries
+        if: runner.os == 'Linux'
+        env:
+          PLATFORM: ${{ matrix.platform }}
+        run: |
+          mkdir -p dist package/ui package/cli
+          cp target/gui/${{ matrix.target }}/release/dtx package/ui/dtx
+          cp target/cli/${{ matrix.target }}/release/dtx package/cli/dtx
+          tar -czf "dist/dtx-${GITHUB_REF_NAME}-${PLATFORM}-ui.tar.gz" -C package/ui .
+          tar -czf "dist/dtx-${GITHUB_REF_NAME}-${PLATFORM}-cli.tar.gz" -C package/cli .
+
+      - name: Package Windows binaries
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path dist, package/ui, package/cli | Out-Null
+          Copy-Item "target/gui/${{ matrix.target }}/release/dtx.exe" package/ui/dtx.exe
+          Copy-Item "target/cli/${{ matrix.target }}/release/dtx.exe" package/cli/dtx.exe
+          Compress-Archive -Path package/ui/* -DestinationPath "dist/dtx-${{ github.ref_name }}-${{ matrix.platform }}-ui.zip" -Force
+          Compress-Archive -Path package/cli/* -DestinationPath "dist/dtx-${{ github.ref_name }}-${{ matrix.platform }}-cli.zip" -Force
+
+      - name: Upload release packages for publishing
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-assets-${{ matrix.platform }}
+          path: dist/*
+          if-no-files-found: error
+          retention-days: 1
+
+  release:
+    name: Publish one release with all four packages
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download packages from both platforms
+        uses: actions/download-artifact@v4
+        with:
+          pattern: release-assets-*
+          path: release-assets
+          merge-multiple: true
+
+      - name: Create or update the single tag release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          name: ${{ github.ref_name }}
+          generate_release_notes: true
+          files: release-assets/*
+          fail_on_unmatched_files: true
+          overwrite_files: true

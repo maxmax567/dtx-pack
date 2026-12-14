@@ -3,6 +3,10 @@ name = "dtx"
 version = "0.2.0"
 edition = "2021"
 
+[features]
+default = ["gui"]
+gui = ["dep:eframe", "dep:rfd"]
+
 [dependencies]
 zstd = "0.13"
 tokenizers = "0.19"
@@ -14,8 +18,8 @@ thiserror = "1.0"
 crc32fast = "1.4"
 rayon = "1.10"
 walkdir = "2.5"
-eframe = "0.28"
-rfd = "0.15"
+eframe = { version = "0.28", optional = true }
+rfd = { version = "0.15", optional = true }
 argon2 = "0.5"
 chacha20poly1305 = "0.10"
 rand = "0.8"

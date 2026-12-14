@@ -1,3 +1,4 @@
+#[cfg(feature = "gui")]
 mod app;
 mod archive;
 mod audio;
@@ -12,6 +13,8 @@ mod trainer;
 mod video;
 
 use anyhow::{anyhow, Result};
+#[cfg(not(feature = "gui"))]
+use clap::CommandFactory;
 use clap::{Parser, Subcommand};
 use std::path::PathBuf;
 use tokenizers::Tokenizer;
@@ -19,7 +22,7 @@ use tokenizers::Tokenizer;
 #[derive(Parser)]
 #[command(
     name = "dtx",
-    about = "DTX - Compresión de archivos lossless y con pérdida, con GUI y CLI. Sin argumentos abre la GUI."
+    about = "DTX - Compresión de archivos lossless y con pérdida."
 )]
 struct Cli {
     #[command(subcommand)]
@@ -28,6 +31,7 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Commands {
+    #[cfg(feature = "gui")]
     /// Abrir la interfaz grafica (egui)
     Gui,
     Train {
@@ -207,13 +211,22 @@ enum HeliumCommands {
 }
 
 fn main() -> Result<()> {
-    // Sin argumentos -> GUI, que es lo que pediste.
+    #[cfg(feature = "gui")]
     if std::env::args().len() <= 1 {
         return app::run_gui();
     }
+
+    #[cfg(not(feature = "gui"))]
+    if std::env::args().len() <= 1 {
+        Cli::command().print_help()?;
+        println!();
+        return Ok(());
+    }
+
     let cli = Cli::parse();
 
     match cli.command {
+        #[cfg(feature = "gui")]
         Commands::Gui => app::run_gui(),
 
         Commands::Helium { command } => match command {
