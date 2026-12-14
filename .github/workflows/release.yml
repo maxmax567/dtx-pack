@@ -28,8 +28,21 @@ jobs:
             platform: windows-x86_64
 
     steps:
-      - name: Check out tagged source
-        uses: actions/checkout@v4
+      - name: Download tagged source snapshot (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          curl --fail --location --silent --show-error \
+            "https://api.github.com/repos/${GITHUB_REPOSITORY}/tarball/${GITHUB_REF_NAME}" \
+            --output "$RUNNER_TEMP/dtx-source.tar.gz"
+          tar -xzf "$RUNNER_TEMP/dtx-source.tar.gz" --strip-components=1 -C "$GITHUB_WORKSPACE"
+
+      - name: Download tagged source snapshot (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $archive = Join-Path $env:RUNNER_TEMP 'dtx-source.tar.gz'
+          curl.exe --fail --location --silent --show-error --output $archive "https://api.github.com/repos/$env:GITHUB_REPOSITORY/tarball/$env:GITHUB_REF_NAME"
+          tar.exe -xzf $archive --strip-components=1 -C $env:GITHUB_WORKSPACE
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@stable
