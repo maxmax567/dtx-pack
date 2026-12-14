@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=DTX
+Comment=Compresión y conversión de archivos
+Exec=dtx
+Icon=dtx
+Terminal=false
+Categories=Utility;Archiving;
+StartupNotify=true

@@ -20,7 +20,7 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - os: ubuntu-latest
+          - os: ubuntu-22.04
             target: x86_64-unknown-linux-gnu
             platform: linux-x86_64
           - os: windows-latest
@@ -69,6 +69,22 @@ jobs:
           cargo build --locked --release --target ${{ matrix.target }} --target-dir target/gui
           cargo build --locked --release --target ${{ matrix.target }} --target-dir target/cli --no-default-features
 
+      - name: Verify Linux glibc compatibility ceiling
+        if: runner.os == 'Linux'
+        run: |
+          for binary in \
+            target/gui/${{ matrix.target }}/release/dtx \
+            target/cli/${{ matrix.target }}/release/dtx; do
+            max_glibc="$(readelf --version-info "$binary" | grep -oE 'GLIBC_[0-9.]+' | sort -Vu | tail -n 1)"
+            echo "$binary requires up to $max_glibc"
+            test -n "$max_glibc"
+            ceiling="$(printf '%s\n' "$max_glibc" 'GLIBC_2.35' | sort -V | tail -n 1)"
+            if [ "$ceiling" != 'GLIBC_2.35' ]; then
+              echo "Error: $binary requires newer glibc than Ubuntu 22.04 (2.35)." >&2
+              exit 1
+            fi
+          done
+
       - name: Package Linux binaries
         if: runner.os == 'Linux'
         env:
@@ -79,6 +95,21 @@ jobs:
           cp target/cli/${{ matrix.target }}/release/dtx package/cli/dtx
           tar -czf "dist/dtx-${GITHUB_REF_NAME}-${PLATFORM}-ui.tar.gz" -C package/ui .
           tar -czf "dist/dtx-${GITHUB_REF_NAME}-${PLATFORM}-cli.tar.gz" -C package/cli .
+
+      - name: Build Linux UI AppImage
+        if: runner.os == 'Linux'
+        run: |
+          wget --quiet --show-progress \
+            https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
+          chmod +x linuxdeploy-x86_64.AppImage
+          LDAI_OUTPUT="$GITHUB_WORKSPACE/dist/dtx-${GITHUB_REF_NAME}-linux-x86_64-ui.AppImage" \
+          LINUXDEPLOY_OUTPUT_VERSION="${GITHUB_REF_NAME}" \
+            ./linuxdeploy-x86_64.AppImage --appimage-extract-and-run \
+              --appdir AppDir \
+              --executable target/gui/${{ matrix.target }}/release/dtx \
+              --desktop-file packaging/appimage/dtx.desktop \
+              --icon-file packaging/appimage/dtx.svg \
+              --output appimage
 
       - name: Package Windows binaries
         if: runner.os == 'Windows'
@@ -99,7 +130,7 @@ jobs:
           retention-days: 1
 
   release:
-    name: Publish one release with all four packages
+    name: Publish one release with all five packages
     needs: build
     runs-on: ubuntu-latest
     permissions:
